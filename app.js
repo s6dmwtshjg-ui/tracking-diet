@@ -349,8 +349,9 @@ const scoreLabel = (s) => (s >= 75 ? "Excellent" : s >= 50 ? "Bon" : s >= 25 ? "
 // ---------- IA (Google Gemini, offre gratuite) ----------
 const GEM = "https://generativelanguage.googleapis.com/v1beta";
 async function listModels(key) {
-  const r = await fetch(`${GEM}/models?pageSize=200&key=${encodeURIComponent(key)}`);
-  if (!r.ok) throw new Error(r.status === 400 || r.status === 403 ? "Clé API invalide." : "Erreur " + r.status);
+  // La clé passe dans l'en-tête x-goog-api-key : compatible anciennes (AIza…) et nouvelles (AQ.…) clés
+  const r = await fetch(`${GEM}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+  if (!r.ok) throw new Error([400, 401, 403].includes(r.status) ? `Clé API refusée (${r.status}) : vérifie qu'elle est copiée en entier, sans espace.` : "Erreur " + r.status);
   const j = await r.json();
   const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
   const ms = (j.models || [])
@@ -374,8 +375,8 @@ async function gemini(parts, { json = false, temp = 0.5 } = {}) {
   for (const model of order) {
     const body = { contents: [{ role: "user", parts }], generationConfig: { temperature: temp } };
     if (json) body.generationConfig.responseMimeType = "application/json";
-    const r = await fetch(`${GEM}/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    const r = await fetch(`${GEM}/models/${model}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body),
     });
     if (r.ok) {
       const j = await r.json();
@@ -1208,7 +1209,7 @@ function viewSettings() {
   </div>
   <div class="card"><h3>Coach IA (gratuit)</h3>
     <p class="sub small">1. Va sur <b>aistudio.google.com</b> avec un compte Google · 2. « Get API key » → « Create API key » · 3. Colle la clé ici. Aucune carte bancaire. La clé reste sur ton téléphone.</p>
-    <input type="password" id="s_key" value="${esc(S.settings.geminiKey)}" placeholder="AIza…" autocomplete="off">
+    <input type="password" id="s_key" value="${esc(S.settings.geminiKey)}" placeholder="AQ.… ou AIza…" autocomplete="off">
     ${S.settings.models.length ? `<label class="f">Modèle</label><select id="s_model">${S.settings.models.map((m) => opt(m, S.settings.model, m)).join("")}</select>` : ""}
     <button class="btn sec block mt" id="testKey">Enregistrer et tester la clé</button><div id="keyRes"></div>
     <p class="sub small mt">Offre gratuite : les données envoyées (photos, journal) peuvent servir à Google pour améliorer ses modèles. Ne mets pas d'informations sensibles dans la discussion.</p>
@@ -1241,7 +1242,8 @@ function bindSettings() {
     save(); toast("Profil enregistré ✓"); render();
   };
   $("#testKey").onclick = async () => {
-    const k = $("#s_key").value.trim();
+    const k = $("#s_key").value.replace(/\s+/g, "");
+    if (k !== S.settings.geminiKey) S.settings.models = [];
     S.settings.geminiKey = k;
     if ($("#s_model")) S.settings.model = $("#s_model").value;
     save();
