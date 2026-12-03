@@ -1,4 +1,5 @@
 "use strict";
+const APP_VERSION = "1.4";
 /* ============================================================
    Macro : suivi calories & macros, PWA personnelle
    Données stockées uniquement sur l'appareil (localStorage).
@@ -361,37 +362,80 @@ async function listModels(key) {
     .map((m) => m.name.replace("models/", ""))
     .filter((n) => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|thinking|embedding/.test(n));
   // Préférence : version la plus récente, stable plutôt que preview, flash plutôt que lite
-  ms.sort((a, b) => ver(b) - ver(a) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || (/lite/.test(a) - /lite/.test(b)));
+  ms.sort((a, b) => (/preview|exp|latest/.test(a) - /preview|exp|latest/.test(b)) || ver(b) - ver(a) || (/lite/.test(a) - /lite/.test(b)));
   return ms;
+}
+// Un appel à un modèle, avec délai maximum. Renvoie { ok, status, msg, j }
+async function callModel(model, body, key, timeoutMs) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`${GEM}/models/${model}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: ctl.signal,
+    });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, msg: j?.error?.message || "", j };
+  } catch (e) {
+    return { ok: false, status: e.name === "AbortError" ? "délai" : "réseau", msg: e.name === "AbortError" ? "pas de réponse à temps" : "connexion impossible" };
+  } finally { clearTimeout(timer); }
+}
+function aiErrorText(res) {
+  const st = res.status;
+  if (st === 429) return "Quota gratuit atteint pour le moment : réessaie dans une minute.";
+  if (st === 503 || st === 500 || st === 504) return `Les serveurs de Google sont surchargés (erreur ${st}) : réessaie dans quelques instants.`;
+  if (st === "délai") return "L'IA ne répond pas (délai dépassé) : réessaie dans un moment.";
+  if (st === "réseau") return "Connexion à l'IA impossible : vérifie ta connexion internet.";
+  if (st === 400 || st === 401 || st === 403) return `Clé IA refusée (erreur ${st}). Vérifie ta clé dans Profil. ${res.msg ? "Détail : " + res.msg : ""}`;
+  return `Erreur IA ${st}${res.msg ? " : " + res.msg : ""}`;
 }
 async function gemini(parts, { json = false, temp = 0.5 } = {}) {
   const key = S.settings.geminiKey;
   if (!key) throw new Error("Ajoute ta clé IA gratuite dans Profil > Coach IA.");
   if (!S.settings.models.length) {
     S.settings.models = await listModels(key);
+    if (!S.settings.models.length) throw new Error("Aucun modèle Gemini disponible avec cette clé.");
     S.settings.model = S.settings.model || S.settings.models[0];
     save();
   }
-  const order = [S.settings.model, ...S.settings.models.filter((m) => m !== S.settings.model)].filter(Boolean).slice(0, 4);
-  let lastErr;
+  const hasImage = parts.some((p) => p.inline_data);
+  const order = [S.settings.model, ...S.settings.models.filter((m) => m !== S.settings.model)].filter(Boolean).slice(0, 5);
+  const body = { contents: [{ role: "user", parts }], generationConfig: { temperature: temp } };
+  if (json) body.generationConfig.responseMimeType = "application/json";
+  let last = null;
   for (const model of order) {
-    const body = { contents: [{ role: "user", parts }], generationConfig: { temperature: temp } };
-    if (json) body.generationConfig.responseMimeType = "application/json";
-    const r = await fetch(`${GEM}/models/${model}:generateContent`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body),
-    });
-    if (r.ok) {
-      const j = await r.json();
-      const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-      if (!txt) throw new Error("Réponse vide de l'IA.");
+    const res = await callModel(model, body, key, hasImage ? 60000 : 40000);
+    if (res.ok) {
+      const txt = (res.j?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
+      if (!txt) { last = { status: "vide", msg: res.j?.candidates?.[0]?.finishReason || "réponse vide" }; continue; }
+      if (S.settings.model !== model) { S.settings.model = model; save(); } // on garde le modèle qui marche
       if (!json) return txt;
-      try { return JSON.parse(txt.replace(/^```json|```$/g, "").trim()); }
-      catch (e) { throw new Error("Réponse IA illisible, réessaie."); }
+      const m = txt.match(/[\[{][\s\S]*[\]}]/);
+      try { return JSON.parse(m ? m[0] : txt); } catch (e) { throw new Error("Réponse IA illisible, réessaie."); }
     }
-    lastErr = r.status === 429 ? "Quota gratuit atteint pour le moment : réessaie dans une minute." : `Erreur IA ${r.status}`;
-    if (![404, 429, 500, 503].includes(r.status)) break;
+    last = res;
+    if ([400, 401, 403].includes(res.status)) break; // problème de clé : inutile d'essayer d'autres modèles
   }
-  throw new Error(lastErr);
+  throw new Error(aiErrorText(last || { status: "?" }));
+}
+async function aiDiagnostic() {
+  const box = $("#diagRes"), key = S.settings.geminiKey;
+  if (!key) return toast("Ajoute d'abord ta clé");
+  box.innerHTML = `<div class="mt"><span class="spinner"></span> Test en cours…</div>`;
+  const lines = [];
+  try {
+    const ms = await listModels(key);
+    S.settings.models = ms; save();
+    lines.push(`✅ Clé acceptée, ${ms.length} modèle(s) trouvé(s).`);
+    for (const m of ms.slice(0, 5)) {
+      const t0 = Date.now();
+      const res = await callModel(m, { contents: [{ role: "user", parts: [{ text: "Réponds juste OK." }] }] }, key, 30000);
+      const s = ((Date.now() - t0) / 1000).toFixed(1).replace(".", ",");
+      lines.push(res.ok ? `✅ ${m} : OK (${s} s)` : `❌ ${m} : ${res.status}${res.msg ? " " + res.msg.slice(0, 120) : ""}`);
+      if (res.ok && !lines.some((l) => l.startsWith("➡️"))) { S.settings.model = m; save(); lines.push(`➡️ Modèle choisi : ${m}`); }
+      box.innerHTML = `<div class="alert info mt small" style="display:block">${lines.map(esc).join("<br>")}<br><span class="spinner"></span></div>`;
+    }
+  } catch (e) { lines.push("❌ " + e.message); }
+  box.innerHTML = `<div class="alert info mt small" style="display:block">${lines.map(esc).join("<br>")}</div>`;
 }
 function imgToBase64(file, max = 1024) {
   return new Promise((res, rej) => {
@@ -1239,13 +1283,14 @@ function viewSettings() {
     <input type="password" id="s_key" value="${esc(S.settings.geminiKey)}" placeholder="AQ.… ou AIza…" autocomplete="off">
     ${S.settings.models.length ? `<label class="f">Modèle</label><select id="s_model">${S.settings.models.map((m) => opt(m, S.settings.model, m)).join("")}</select>` : ""}
     <button class="btn sec block mt" id="testKey">Enregistrer et tester la clé</button><div id="keyRes"></div>
+    <button class="btn sec block mt" onclick="aiDiagnostic()">🩺 Diagnostic IA (teste chaque modèle)</button><div id="diagRes"></div>
     <p class="sub small mt">Offre gratuite : les données envoyées (photos, journal) peuvent servir à Google pour améliorer ses modèles. Ne mets pas d'informations sensibles dans la discussion.</p>
   </div>
   <div class="card"><h3>Sauvegarde</h3><p class="sub small">Tes données sont uniquement sur ce téléphone. Exporte-les régulièrement (fichier à garder dans Fichiers / iCloud).</p>
     <div class="grid2"><button class="btn sec" onclick="exportData()">Exporter</button><label class="btn sec center">Importer<input type="file" accept="application/json,.json" class="hidden" onchange="importData(this.files[0])"></label></div>
     <button class="btn danger block mt" onclick="if(confirm('Effacer toutes les données ?')){localStorage.removeItem(KEY);location.reload()}">Tout effacer</button>
   </div>
-  <p class="sub small center">Données produits : Open Food Facts (licence ODbL). Estimations indicatives, ne remplacent pas l'avis d'un professionnel de santé.</p><div style="height:20px"></div>`;
+  <p class="sub small center"><b>Version ${APP_VERSION}</b><br>Données produits : Open Food Facts (licence ODbL). Estimations indicatives, ne remplacent pas l'avis d'un professionnel de santé.</p><div style="height:20px"></div>`;
 }
 function bindSettings() {
   const p = S.profile;
@@ -1303,6 +1348,7 @@ function importData(file) {
 }
 
 // ---------- Démarrage ----------
+if (S.settings.modelsVer !== APP_VERSION) { S.settings.models = []; S.settings.model = ""; S.settings.modelsVer = APP_VERSION; save(); }
 importFromHash();
 window.addEventListener("hashchange", () => { importFromHash(); render(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && tab === "today" && !sheetEl) { if (curDay !== dkey() && curDay === addDays(dkey(), -1)) curDay = dkey(); render(); } });
