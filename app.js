@@ -42,6 +42,8 @@ const r0 = (x) => Math.round(x || 0);
 const r1 = (x) => Math.round((x || 0) * 10) / 10;
 const fmt = (x) => r0(x).toLocaleString("fr-FR");
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+// Lit un nombre saisi en acceptant la virgule française (« 18,5 »)
+const pf = (v) => parseFloat(String(v ?? "").replace(/\s/g, "").replace(",", "."));
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 function dkey(d = new Date()) {
   const z = (n) => String(n).padStart(2, "0");
@@ -550,7 +552,7 @@ function renderAdd() {
   } else if (addTab === "scan") {
     b.innerHTML = `<div class="scanbox"><video id="scanvid" playsinline muted autoplay></video></div>
     <p class="sub small center" id="scanmsg">Vise le code-barres…</p>
-    <div class="row"><input type="number" inputmode="numeric" id="ean" placeholder="Ou tape le code-barres"><button class="btn" onclick="lookupCode($('#ean').value)">OK</button></div>`;
+    <div class="row"><input type="text" inputmode="numeric" id="ean" placeholder="Ou tape le code-barres"><button class="btn" onclick="lookupCode($('#ean').value)">OK</button></div>`;
     startScan();
   } else if (addTab === "fav") {
     const fs = S.favorites.map(getFood).filter(Boolean);
@@ -561,9 +563,9 @@ function renderAdd() {
   } else if (addTab === "manual") {
     b.innerHTML = `<label class="f">Nom</label><input type="text" id="mn" placeholder="Ex. : Sandwich maison">
     <div class="row mt"><label class="sub small"><input type="radio" name="mmode" value="total" checked> Valeurs pour la portion</label><label class="sub small"><input type="radio" name="mmode" value="100"> Pour 100 g</label></div>
-    <div class="grid2"><div><label class="f">Quantité (g)</label><input type="number" inputmode="decimal" id="mg" value="100"></div><div><label class="f">Calories (kcal)</label><input type="number" inputmode="decimal" id="mk"></div></div>
-    <div class="grid3"><div><label class="f">Protéines</label><input type="number" inputmode="decimal" id="mp"></div><div><label class="f">Glucides</label><input type="number" inputmode="decimal" id="mc"></div><div><label class="f">Lipides</label><input type="number" inputmode="decimal" id="mf"></div></div>
-    <div class="grid3"><div><label class="f">Sucres</label><input type="number" inputmode="decimal" id="ms"></div><div><label class="f">Fibres</label><input type="number" inputmode="decimal" id="mfi"></div><div><label class="f">Sel</label><input type="number" inputmode="decimal" id="msa"></div></div>
+    <div class="grid2"><div><label class="f">Quantité (g)</label><input type="text" inputmode="decimal" id="mg" value="100"></div><div><label class="f">Calories (kcal)</label><input type="text" inputmode="decimal" id="mk"></div></div>
+    <div class="grid3"><div><label class="f">Protéines</label><input type="text" inputmode="decimal" id="mp"></div><div><label class="f">Glucides</label><input type="text" inputmode="decimal" id="mc"></div><div><label class="f">Lipides</label><input type="text" inputmode="decimal" id="mf"></div></div>
+    <div class="grid3"><div><label class="f">Sucres</label><input type="text" inputmode="decimal" id="ms"></div><div><label class="f">Fibres</label><input type="text" inputmode="decimal" id="mfi"></div><div><label class="f">Sel</label><input type="text" inputmode="decimal" id="msa"></div></div>
     <label class="row mt small"><input type="checkbox" id="msave" checked> Enregistrer dans mes aliments</label>
     <button class="btn block mt" onclick="addManual()">Ajouter</button>
     <button class="btn sec block mt" onclick="aiEstimateText()">✨ Estimer avec l'IA à partir du nom</button>
@@ -679,7 +681,7 @@ function sheetFood(id, editEntry = null) {
       <div class="grow"><h3>${esc(f.name)}</h3><div class="sub small">${esc(f.brand || "")} ${esc(f.quantity || "")}</div></div>
       <button class="star ${isFav ? "on" : ""}" id="favBtn">${isFav ? "★" : "☆"}</button></div>
     ${f.missing ? `<div class="alert warn">Valeurs nutritionnelles incomplètes pour ce produit : vérifie l'étiquette.</div>` : ""}
-    <div class="card" style="margin:12px 0"><div class="row"><div class="grow"><label class="f" style="margin-top:0">Quantité (g ou ml)</label><input type="number" inputmode="decimal" id="fg" value="${r0(grams)}"></div></div>
+    <div class="card" style="margin:12px 0"><div class="row"><div class="grow"><label class="f" style="margin-top:0">Quantité (g ou ml)</label><input type="text" inputmode="decimal" id="fg" value="${r0(grams)}"></div></div>
       <div class="chips" style="padding:8px 0 0">${portions.map((p) => `<button class="chip" data-g="${p}">${p === f.serving ? "1 portion (" + p + " g)" : p + " g"}</button>`).join("")}</div>
       <label class="f">Repas</label><select id="fm">${MEALS.map(([m, l]) => `<option value="${m}" ${m === (editEntry ? editEntry.meal : addMeal) ? "selected" : ""}>${l}</option>`).join("")}</select>
       <div id="fcalc" class="mt"></div></div>
@@ -694,7 +696,7 @@ function sheetFood(id, editEntry = null) {
     ${editEntry ? `<button class="btn danger block mt" id="fdel">Supprimer</button>` : ""}
   </div>`);
   const upd = () => {
-    grams = parseFloat($("#fg").value) || 0;
+    grams = pf($("#fg").value) || 0;
     const n = scale(f.per100, grams);
     $("#fcalc").innerHTML = `<div class="grid4 center small"><div><div class="mid" style="color:var(--kcal)">${r0(n.kcal)}</div>kcal</div><div><div class="mid" style="color:var(--p)">${r1(n.p)}</div>prot.</div><div><div class="mid" style="color:var(--c)">${r1(n.c)}</div>gluc.</div><div><div class="mid" style="color:var(--f)">${r1(n.f)}</div>lip.</div></div>`;
   };
@@ -748,7 +750,7 @@ function sheetEntry(id) {
   sheetFood(f.id, e);
 }
 function addManual() {
-  const v = (id) => parseFloat($("#" + id).value) || 0;
+  const v = (id) => pf($("#" + id).value) || 0;
   const name = $("#mn").value.trim() || "Aliment";
   const g = v("mg") || 100;
   const per = $("input[name=mmode]:checked").value === "100";
@@ -806,7 +808,7 @@ function showAiItems(j, box) {
   <div class="card" style="margin:10px 0">${items.map((it, i) => `<div class="row" style="padding:8px 0;border-top:${i ? ".5px solid var(--line)" : 0}">
     <input type="checkbox" checked data-i="${i}" class="aichk"><div class="grow"><input type="text" value="${esc(it.name)}" data-n="${i}" style="padding:6px 8px">
     <div class="sub small mt">${r0(it.kcal)} kcal · P ${r0(it.p)} · G ${r0(it.c)} · L ${r0(it.f)}</div></div>
-    <div style="width:84px"><input type="number" inputmode="decimal" value="${r0(it.grams)}" data-g="${i}" style="padding:6px 8px"><div class="sub small center">g</div></div></div>`).join("")}</div>
+    <div style="width:84px"><input type="text" inputmode="decimal" value="${r0(it.grams)}" data-g="${i}" style="padding:6px 8px"><div class="sub small center">g</div></div></div>`).join("")}</div>
   <button class="btn block" onclick="addAiItems()">Ajouter la sélection</button>`;
 }
 function addAiItems() {
@@ -816,7 +818,7 @@ function addAiItems() {
     if (!c.checked) return;
     const i = +c.dataset.i, it = window._aiItems[i];
     const g0 = it.grams || 100;
-    const g = parseFloat($(`[data-g="${i}"]`).value) || g0;
+    const g = pf($(`[data-g="${i}"]`).value) || g0;
     const name = $(`[data-n="${i}"]`).value || it.name;
     const per100 = {}; for (const k of NUTR) per100[k] = ((+it[k] || 0) * 100) / g0;
     const f = { id: "ai_" + uid(), name, brand: "Estimation IA", source: "ai", per100, serving: g0, additives: [] };
@@ -830,20 +832,45 @@ function addAiItems() {
 function sheetSteps() {
   const d = day(curDay);
   openSheet("Pas du jour", `<div style="padding:0 16px">
-    <label class="f">Nombre de pas</label><input type="number" inputmode="numeric" id="stp" value="${d.steps || ""}">
+    <label class="f">Nombre de pas</label><input type="text" inputmode="numeric" id="stp" value="${d.steps || ""}" onchange="const n=stepsFromText(this.value);if(n)this.value=n">
     <button class="btn block mt" onclick="saveSteps()">Enregistrer</button>
     <div class="card" style="margin:16px 0"><h3>Depuis l'app Santé</h3>
     <p class="sub small">Une app web ne peut pas lire Apple Santé directement. Avec le raccourci « Pas vers Macro » (voir guide), tes pas sont copiés : reviens ici et touche le bouton.</p>
-    <button class="btn sec block" onclick="pasteSteps()">📋 Coller les pas depuis Santé</button></div></div>`);
+    <button class="btn sec block" onclick="pasteSteps()">📋 Coller les pas depuis Santé</button><div id="pasteHelp"></div></div></div>`);
 }
-function saveSteps() { day(curDay).steps = parseInt($("#stp").value) || 0; save(); closeSheet(); render(); }
+function saveSteps() { day(curDay).steps = stepsFromText($("#stp").value); save(); closeSheet(); render(); }
+function stepsFromText(txt) {
+  const m = String(txt || "").match(/\d[\d\s .,]*/);
+  if (!m) return 0;
+  // « 8 421 », « 8,421 », « 8.421 » ou « 8421,0 » : on ignore une éventuelle partie décimale
+  let t = m[0].trim().replace(/[\s ]/g, "");
+  t = t.replace(/[.,]\d{1,2}$/, "").replace(/[.,]/g, "");
+  return parseInt(t) || 0;
+}
+async function readClipboard() {
+  // 1) lecture complète (gère les contenus non textuels copiés par Raccourcis)
+  if (navigator.clipboard && navigator.clipboard.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) for (const type of it.types) {
+        if (!/text|plain|html|json/.test(type)) continue;
+        const txt = await (await it.getType(type)).text();
+        if (/\d/.test(txt)) return txt.replace(/<[^>]+>/g, " ");
+      }
+    } catch (e) {}
+  }
+  // 2) lecture texte simple
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    try { return await navigator.clipboard.readText(); } catch (e) {}
+  }
+  return "";
+}
 async function pasteSteps() {
-  try {
-    const txt = await navigator.clipboard.readText();
-    const n = parseInt((txt.match(/\d[\d\s.,]*/) || [""])[0].replace(/[\s.,]/g, ""));
-    if (!n) return toast("Aucun nombre de pas dans le presse-papiers");
-    $("#stp").value = n; saveSteps(); toast(`${fmt(n)} pas importés ✓`);
-  } catch (e) { toast("Accès au presse-papiers refusé"); }
+  const n = stepsFromText(await readClipboard());
+  if (n) { $("#stp").value = n; saveSteps(); toast(`${fmt(n)} pas importés ✓`); return; }
+  // Secours : collage manuel, qui fonctionne toujours sur iPhone
+  const i = $("#stp"); i.value = ""; i.focus();
+  $("#pasteHelp").innerHTML = `<div class="alert info mt"><span>👉</span><span>Lecture automatique impossible. Touche le champ « Nombre de pas » ci-dessus, puis <b>Coller</b> dans la petite bulle, et <b>Enregistrer</b>.</span></div>`;
 }
 // Import via l'URL (#steps=1234) : utile si l'app est ouverte dans Safari
 function importFromHash() {
@@ -862,11 +889,11 @@ function sheetWorkout(id) {
   const w = id ? d.workouts.find((x) => x.id === id) : null;
   openSheet(w ? "Séance" : "Nouvelle séance", `<div style="padding:0 16px">
     <label class="f">Sport</label><select id="wt">${Object.entries(SPORTS).map(([k, [l]]) => `<option value="${k}" ${w && w.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-    <div class="grid2"><div><label class="f">Durée (min)</label><input type="number" inputmode="numeric" id="wm" value="${w ? w.minutes || "" : 60}"></div>
+    <div class="grid2"><div><label class="f">Durée (min)</label><input type="text" inputmode="numeric" id="wm" value="${w ? w.minutes || "" : 60}"></div>
     <div><label class="f">Intensité</label><select id="wi"><option value="0.8">Légère</option><option value="1" selected>Modérée</option><option value="1.2">Intense</option></select></div></div>
     <label class="f">Détail de la séance (exercices, séries × répétitions × charge, distance…)</label>
     <textarea id="wd" placeholder="Ex. : Squat 4×8 à 100 kg, Développé couché 4×10 à 70 kg, Tractions 3×8, repos 2 min">${w ? esc(w.detail || "") : ""}</textarea>
-    <div class="grid2"><div><label class="f">Calories (kcal)</label><input type="number" inputmode="numeric" id="wk" value="${w ? r0(w.kcal) : ""}" placeholder="auto"></div>
+    <div class="grid2"><div><label class="f">Calories (kcal)</label><input type="text" inputmode="numeric" id="wk" value="${w ? r0(w.kcal) : ""}" placeholder="auto"></div>
     <div style="display:flex;align-items:flex-end"><button class="btn sec block" onclick="calcWorkout()">Calculer</button></div></div>
     <button class="btn sec block mt" id="waiBtn" onclick="aiWorkout()">✨ Estimer avec l'IA à partir du détail</button>
     <div id="wai"></div>
@@ -880,10 +907,10 @@ function countSets(txt) {
   return n;
 }
 function calcWorkout() {
-  const type = $("#wt").value; let min = parseFloat($("#wm").value);
+  const type = $("#wt").value; let min = pf($("#wm").value);
   const det = $("#wd").value;
   if (!min && type === "muscu") { const sets = countSets(det); if (sets) { min = sets * 2.5; $("#wm").value = r0(min); } }
-  $("#wk").value = r0(sportKcal(type, min || 0, weightAt(curDay), parseFloat($("#wi").value)));
+  $("#wk").value = r0(sportKcal(type, min || 0, weightAt(curDay), pf($("#wi").value)));
 }
 async function aiWorkout() {
   const det = $("#wd").value.trim();
@@ -899,7 +926,7 @@ Tiens compte du volume (séries × répétitions × charge), des temps de repos 
 function saveWorkout(id) {
   const d = day(curDay);
   if (!$("#wk").value) calcWorkout();
-  const o = { id: id || uid(), type: $("#wt").value, name: SPORTS[$("#wt").value][0], minutes: parseFloat($("#wm").value) || 0, detail: $("#wd").value, kcal: parseFloat($("#wk").value) || 0 };
+  const o = { id: id || uid(), type: $("#wt").value, name: SPORTS[$("#wt").value][0], minutes: pf($("#wm").value) || 0, detail: $("#wd").value, kcal: pf($("#wk").value) || 0 };
   if (id) d.workouts = d.workouts.map((x) => (x.id === id ? o : x)); else d.workouts.push(o);
   save(); closeSheet(); render();
 }
@@ -1067,15 +1094,15 @@ function sheetBody(date) {
   const b = date ? S.body.find((x) => x.date === date) : null;
   openSheet("Mesure", `<div style="padding:0 16px">
     <label class="f">Date</label><input type="date" id="bd" value="${date || dkey()}">
-    <div class="grid2"><div><label class="f">Poids (kg)</label><input type="number" inputmode="decimal" step="0.1" id="bw" value="${b ? b.weight || "" : ""}"></div>
-    <div><label class="f">Masse grasse (%)</label><input type="number" inputmode="decimal" step="0.1" id="bf" value="${b ? b.bodyfat || "" : ""}" placeholder="facultatif"></div></div>
+    <div class="grid2"><div><label class="f">Poids (kg)</label><input type="text" inputmode="decimal" step="0.1" id="bw" value="${b ? b.weight || "" : ""}"></div>
+    <div><label class="f">Masse grasse (%)</label><input type="text" inputmode="decimal" step="0.1" id="bf" value="${b ? b.bodyfat || "" : ""}" placeholder="facultatif"></div></div>
     <button class="btn block mt" onclick="saveBody('${date || ""}')">Enregistrer</button>
     ${b ? `<button class="btn danger block mt" onclick="S.body=S.body.filter(x=>x.date!=='${date}');save();closeSheet();render()">Supprimer</button>` : ""}
     <p class="sub small mt">Conseil : pèse-toi le matin à jeun, après être passé aux toilettes. Seule la tendance compte, pas les variations d'un jour.</p></div>`);
 }
 function saveBody(old) {
   const date = $("#bd").value || dkey();
-  const w = parseFloat($("#bw").value) || null, bf = parseFloat($("#bf").value) || null;
+  const w = pf($("#bw").value) || null, bf = pf($("#bf").value) || null;
   if (!w && !bf) return toast("Indique un poids ou une masse grasse");
   S.body = S.body.filter((x) => x.date !== date && x.date !== old);
   S.body.push({ date, weight: w, bodyfat: bf });
@@ -1179,27 +1206,27 @@ function viewSettings() {
   return `<h1>Profil</h1>
   <div class="card"><h3>Moi</h3>
     <div class="grid2"><div><label class="f">Sexe</label><select id="s_sex">${opt("m", p.sex, "Homme")}${opt("f", p.sex, "Femme")}</select></div>
-    <div><label class="f">Âge</label><input type="number" inputmode="numeric" id="s_age" value="${p.age}"></div>
-    <div><label class="f">Taille (cm)</label><input type="number" inputmode="numeric" id="s_height" value="${p.height}"></div>
-    <div><label class="f">Poids (kg)</label><input type="number" inputmode="decimal" step="0.1" id="s_weight" value="${p.weight}"></div>
-    <div><label class="f">Masse grasse (%)</label><input type="number" inputmode="decimal" step="0.1" id="s_bodyfat" value="${p.bodyfat || ""}" placeholder="facultatif"></div>
-    <div><label class="f">Pas / jour habituels</label><input type="number" inputmode="numeric" id="s_typicalSteps" value="${p.typicalSteps}"></div></div>
+    <div><label class="f">Âge</label><input type="text" inputmode="numeric" id="s_age" value="${p.age}"></div>
+    <div><label class="f">Taille (cm)</label><input type="text" inputmode="numeric" id="s_height" value="${p.height}"></div>
+    <div><label class="f">Poids (kg)</label><input type="text" inputmode="decimal" step="0.1" id="s_weight" value="${p.weight}"></div>
+    <div><label class="f">Masse grasse (%)</label><input type="text" inputmode="decimal" step="0.1" id="s_bodyfat" value="${p.bodyfat || ""}" placeholder="facultatif"></div>
+    <div><label class="f">Pas / jour habituels</label><input type="text" inputmode="numeric" id="s_typicalSteps" value="${p.typicalSteps}"></div></div>
     <label class="f">Activité hors sport (travail, quotidien)</label><select id="s_work">${opt("1.2", p.work, "Plutôt assis (bureau)")}${opt("1.3", p.work, "Souvent debout")}${opt("1.45", p.work, "Travail physique")}</select>
   </div>
   <div class="card"><h3>Objectifs</h3>
     <div class="seg" style="margin:6px 0 4px"><button id="m_auto" class="${p.mode === "auto" ? "on" : ""}">Plan calculé</button><button id="m_manual" class="${p.mode === "manual" ? "on" : ""}">Saisie manuelle</button></div>
     <div id="autoBox" class="${p.mode === "auto" ? "" : "hidden"}">
       <label class="f">But</label><select id="s_goal">${Object.entries(GOALS).map(([k, l]) => opt(k, p.goal, l)).join("")}</select>
-      <div class="grid2"><div id="tw"><label class="f">Poids visé (kg)</label><input type="number" inputmode="decimal" step="0.1" id="s_targetWeight" value="${p.targetWeight || ""}" placeholder="auto"></div>
-      <div id="tbf"><label class="f">Masse grasse visée (%)</label><input type="number" inputmode="decimal" step="0.1" id="s_targetBf" value="${p.targetBf || ""}" placeholder="facultatif"></div>
-      <div><label class="f">Durée voulue (semaines)</label><input type="number" inputmode="numeric" id="s_weeks" value="${p.weeks || ""}" placeholder="${pl && pl.recWeeks ? "conseillé : " + pl.recWeeks : "auto"}"></div></div>
+      <div class="grid2"><div id="tw"><label class="f">Poids visé (kg)</label><input type="text" inputmode="decimal" step="0.1" id="s_targetWeight" value="${p.targetWeight || ""}" placeholder="auto"></div>
+      <div id="tbf"><label class="f">Masse grasse visée (%)</label><input type="text" inputmode="decimal" step="0.1" id="s_targetBf" value="${p.targetBf || ""}" placeholder="facultatif"></div>
+      <div><label class="f">Durée voulue (semaines)</label><input type="text" inputmode="numeric" id="s_weeks" value="${p.weeks || ""}" placeholder="${pl && pl.recWeeks ? "conseillé : " + pl.recWeeks : "auto"}"></div></div>
       ${pl ? `<div class="alert info mt"><span>📋</span><span>Durée conseillée : <b>${pl.recWeeks || "–"} semaines</b>. Métabolisme de base ${fmt(pl.bmr)} kcal, maintenance ≈ ${fmt(pl.maint)} kcal. Objectif aujourd'hui : <b>${fmt(T.kcal)} kcal</b>, P ${r0(T.p)} g, G ${r0(T.c)} g, L ${r0(T.f)} g.</span></div>${pl.warnings.map((w) => `<div class="alert warn"><span>⚠️</span><span>${esc(w)}</span></div>`).join("")}` : ""}
     </div>
     <div id="manBox" class="${p.mode === "manual" ? "" : "hidden"}">
-      <div class="grid2"><div><label class="f">Calories (kcal)</label><input type="number" inputmode="numeric" id="mm_kcal" value="${p.manual.kcal}"></div>
-      <div><label class="f">Protéines (g)</label><input type="number" inputmode="numeric" id="mm_p" value="${p.manual.p}"></div>
-      <div><label class="f">Glucides (g)</label><input type="number" inputmode="numeric" id="mm_c" value="${p.manual.c}"></div>
-      <div><label class="f">Lipides (g)</label><input type="number" inputmode="numeric" id="mm_f" value="${p.manual.f}"></div></div>
+      <div class="grid2"><div><label class="f">Calories (kcal)</label><input type="text" inputmode="numeric" id="mm_kcal" value="${p.manual.kcal}"></div>
+      <div><label class="f">Protéines (g)</label><input type="text" inputmode="numeric" id="mm_p" value="${p.manual.p}"></div>
+      <div><label class="f">Glucides (g)</label><input type="text" inputmode="numeric" id="mm_c" value="${p.manual.c}"></div>
+      <div><label class="f">Lipides (g)</label><input type="text" inputmode="numeric" id="mm_f" value="${p.manual.f}"></div></div>
       <label class="row mt small"><input type="checkbox" id="mm_add" ${p.manual.addActivity ? "checked" : ""}> Ajouter les calories des pas et du sport</label>
     </div>
     <label class="f">Part des calories d'activité ajoutées à l'objectif : <b id="pctv">${p.activityPct} %</b></label>
@@ -1229,7 +1256,7 @@ function bindSettings() {
   const goalVis = () => { const g = $("#s_goal").value; $("#tw").classList.toggle("hidden", ["maintain", "recomp"].includes(g)); };
   $("#s_goal").onchange = goalVis; goalVis();
   $("#saveProfile").onclick = () => {
-    const num = (id) => { const v = parseFloat($("#" + id).value); return isNaN(v) ? null : v; };
+    const num = (id) => { const v = pf($("#" + id).value); return isNaN(v) ? null : v; };
     const oldGoal = p.goal, oldWeeks = p.weeks, oldTw = p.targetWeight;
     p.sex = $("#s_sex").value; p.age = num("s_age") || 30; p.height = num("s_height") || 170;
     const newW = num("s_weight") || 70;
